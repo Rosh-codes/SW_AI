@@ -161,7 +161,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        default="gemini-2.5-flash-preview-04-17",
+        default="gemini-2.5-flash",
         help="Gemini model identifier (default: gemini-1.5-flash).",
     )
     parser.add_argument(

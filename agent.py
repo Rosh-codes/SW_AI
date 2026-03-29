@@ -16,6 +16,8 @@ Design Patterns applied:
 
 from __future__ import annotations
 
+import re
+import time
 from typing import Any, Dict, List, Optional
 
 from google import genai
@@ -63,7 +65,7 @@ class Agent(Observable):
         api_key: str,
         tool_registry: ToolRegistry,
         memory_manager: MemoryManager,
-        model_name: str = "gemini-2.5-flash-preview-04-17",
+        model_name: str = "gemini-2.5-flash",
         verbose: bool = False,
     ) -> None:
         super().__init__()
@@ -103,7 +105,7 @@ class Agent(Observable):
 
     def _react_loop(self, user_input: str) -> str:
         """Execute Reason → Act → Observe until Gemini returns a text answer."""
-        response = self._chat.send_message(user_input)
+        response = self._send_with_retry(user_input)
 
         for _ in range(self.MAX_ITERATIONS):
             function_calls = self._extract_function_calls(response)
@@ -118,11 +120,26 @@ class Agent(Observable):
             response_parts = self._execute_function_calls(function_calls)
 
             # Observe: send results back for next reasoning step
-            response = self._chat.send_message(response_parts)
+            response = self._send_with_retry(response_parts)
 
         fallback = "Maximum reasoning steps reached. Please try rephrasing your question."
         self._memory.add_assistant_turn(fallback)
         return fallback
+
+    def _send_with_retry(self, message: Any, max_retries: int = 3) -> Any:
+        """Send a message to Gemini, auto-retrying on 429 rate-limit errors."""
+        for attempt in range(max_retries):
+            try:
+                return self._chat.send_message(message)
+            except Exception as exc:
+                error_str = str(exc)
+                if "429" not in error_str or attempt == max_retries - 1:
+                    raise
+                # Parse suggested retry delay from error message
+                match = re.search(r"retry in (\d+(?:\.\d+)?)s", error_str)
+                wait = int(float(match.group(1))) + 2 if match else 30
+                print(f"\n  [Rate limited — waiting {wait}s before retry…]")
+                time.sleep(wait)
 
     # ------------------------------------------------------------------ #
     #  Tool execution                                                       #
